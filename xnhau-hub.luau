@@ -1,828 +1,896 @@
-type Hooks = {
-    OnStage: (Text: string) -> (),
-    OnWait: (Left: number) -> (),
-    OnUnlocked: (Provider: string, Expire: number, Elapsed: string) -> (),
-    OnRejected: (Text: string) -> (),
+--[[
+    Xnhau Hub — Glass Edition
+    Logo: rbxassetid://103851320315196
+    UI: Phông kính trong suốt (tự viết, không library ngoài)
+    Chức năng: Farm, Teleport, ESP, Fly, Player, Config
+    Có color picker đổi tông màu chủ đạo
+--]]
+
+-- ============================================================
+-- SERVICES
+-- ============================================================
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local RepStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+local VirtualUser = game:GetService("VirtualUser")
+local CoreGui = game:GetService("CoreGui")
+
+local LP = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+
+local CommF
+pcall(function()
+    local R = RepStorage:WaitForChild("Remotes", 5)
+    if R then CommF = R:WaitForChild("CommF_", 5) end
+end)
+
+-- ============================================================
+-- STATE
+-- ============================================================
+local S = {
+    ThemeColor = Color3.fromRGB(160, 80, 255),
+    AutoFarm = false,
+    FarmRange = 300,
+    AutoChest = false,
+    Fly = false,
+    FlySpeed = 60,
+    ESPPlayers = false,
+    ESPMonsters = false,
+    ESPObjects = {},
+    FarmThread = nil,
+    FlyBV = nil,
+    FlyBG = nil,
+    ThemeRefresh = {},
 }
 
-local Directory = "https://raw.githubusercontent.com/flazhy/QuantumOnyx/refs/heads/main/Games"
-
-local Config = {
-    Discord = "https://discord.gg/quantumonyx",
-    Folder = "Xnhau Hub",
-    KeyFile = "Xnhau Hub/Key.json",
-    KeyLinks = {
-        Lootlabs = "https://flowauth.net/reward/e4072a6b4b6a6852588eda32f85b4c24",
-        Linkvertise = "https://flowauth.net/reward/e4072a6b4b6a6852588eda32f85b4c24",
-    },
-    Luarmor = {
-        KeyLength = 32,
-        ScriptId = "0ae9fe4cf963e3a13d25eed0e2ce5940",
-        Sdk = "https://sdkapi-public.luarmor.net/library.lua",
-        Loader = "https://api.luarmor.net/files/v4/loaders/0ae9fe4cf963e3a13d25eed0e2ce5940.lua",
-    },
-    FlowAuth = {
-        KeyLength = 28,
-        Cooldown = 120,
-        Timeout = 25,
-        Loaders = {
-            [994732206] = "https://flowauth.net/v1/loaders/364954c9514557e90c48740f45a072a5.lua",
-        },
-    },
-    FreeScripts = {
-        [994732206] = Directory .. "/BloxFruits.lua",
-        [9186719164] = Directory .. "/SailorPiece.lua",
-        [8191429227] = Directory .. "/CutTrees.lua",
-    },
-}
-
-local Logos = {
-    Quantum = "rbxassetid://103851320315196",
-    Lootlabs = "rbxassetid://77966747286275",
-    Linkvertise = "rbxassetid://95349302036454",
-    ["Unlock premium"] = "rbxassetid://91060453625443",
-    ["Play free version"] = "rbxassetid://96455029881340",
-    ["Get a key"] = "rbxassetid://95358060640270",
-    ["Join Discord"] = "rbxassetid://104637180786371",
-    Close = "rbxassetid://99498012187507",
-    Back = "rbxassetid://110003989359207",
-    Shown = "rbxassetid://111977003244319",
-    Hidden = "rbxassetid://121369439889623",
-    Spark = "rbxassetid://84709326560966",
-}
-
-local LuarmorMessages = {
-    sdk_unreachable = "Could not reach the key servers. Try again.",
-    check_error = "Verification failed. Try again.",
-    KEY_HWID_LOCKED = "This key is linked to another device. Reset its HWID.",
-    KEY_EXPIRED = "This key has expired. Get a new one.",
-    KEY_BANNED = "This key is banned.",
-    KEY_INCORRECT = "Key not found. Check it and try again.",
-    KEY_INVALID = "Key not found. Check it and try again.",
-}
-
-local Theme = {
-    Base = Color3.fromRGB(12, 8, 22),
-    Deep = Color3.fromRGB(26, 15, 50),
-    Line = Color3.fromRGB(60, 46, 92),
-    Accent = Color3.fromRGB(142, 72, 255),
-    Text = Color3.fromRGB(246, 241, 235),
-    Soft = Color3.fromRGB(200, 188, 224),
-    Muted = Color3.fromRGB(150, 136, 182),
-    Pass = Color3.fromRGB(92, 240, 170),
-    Fail = Color3.fromRGB(255, 92, 72),
-    Warn = Color3.fromRGB(255, 196, 84),
-}
-
-local Faces = {
-    Menu = Font.new("rbxasset://fonts/families/Kanit.json", Enum.FontWeight.Medium, Enum.FontStyle.Italic),
-    Body = Font.new("rbxasset://fonts/families/BuilderSans.json", Enum.FontWeight.Medium),
-    Mono = Font.new("rbxasset://fonts/families/RobotoMono.json", Enum.FontWeight.Medium),
-}
-
-local Layouts = {
-    Tall = { Size = Vector2.new(420, 540), Edge = 440, Logo = Vector2.new(152, 102), LogoWidth = 212, Banner = Vector2.new(620, 198), Fade = 90, Body = Vector2.new(48, 198), Footer = Vector2.new(48, 494) },
-    Wide = { Size = Vector2.new(640, 330), Edge = 610, Logo = Vector2.new(130, 136), LogoWidth = 192, Banner = Vector2.new(330, 340), Fade = 0, Body = Vector2.new(256, 22), Footer = Vector2.new(36, 272) },
-}
-
-local Services = setmetatable({}, {
-    __index = function(self, Name: string)
-        local Service = game:GetService(Name)
-        rawset(self, Name, Service)
-        return Service
-    end,
-})
-
-local LocalPlayer = Services.Players.LocalPlayer
-
-local KeyStore = {}
-
-function KeyStore:Write(Data: { [string]: string })
-    pcall(function()
-        if not isfolder(Config.Folder) then makefolder(Config.Folder) end
-        writefile(Config.KeyFile, Services.HttpService:JSONEncode(Data))
-    end)
+local function C()
+    local tc = S.ThemeColor
+    return {
+        theme = tc,
+        themeLight = tc:Lerp(Color3.new(1,1,1), 0.75),
+        themeDark = tc:Lerp(Color3.new(0,0,0), 0.35),
+        text = Color3.fromRGB(20, 20, 30),
+        textSub = Color3.fromRGB(95, 95, 115),
+        textOnTheme = Color3.new(1, 1, 1),
+        glass = Color3.fromRGB(255, 255, 255),
+        glassT = 0.78,
+        cardT = 0.85,
+        borderT = 0.55,
+    }
 end
 
-function KeyStore:Read(): string
-    local Loaded, Data = pcall(function()
-        return isfile(Config.KeyFile) and Services.HttpService:JSONDecode(readfile(Config.KeyFile))
-    end)
-    return Loaded and type(Data) == "table" and Data.key and (tostring(Data.key):gsub("%s+", "")) or ""
+local Colors = C()
+
+local function refreshTheme()
+    Colors = C()
+    for _, fn in pairs(S.ThemeRefresh) do pcall(fn) end
 end
 
-local function PresetKey(): string
-    local Key = getgenv().Key
-    return type(Key) == "string" and (Key:gsub("%s+", "")) or ""
+local function addTheme(fn)
+    table.insert(S.ThemeRefresh, fn)
 end
 
-local function GetHwid(): string
-    local Loaded, Hwid = pcall(function()
-        return (gethwid or get_hwid)()
-    end)
-    if not Loaded or not Hwid or tostring(Hwid) == "" then
-        Loaded, Hwid = pcall(function()
-            return Services.RbxAnalyticsService:GetClientId()
-        end)
+-- ============================================================
+-- HELPERS
+-- ============================================================
+local function getChar() return LP.Character or LP.CharacterAdded:Wait() end
+local function getRoot()
+    local c = getChar()
+    return c and c:FindFirstChild("HumanoidRootPart")
+end
+local function getHum()
+    local c = getChar()
+    return c and c:FindFirstChildOfClass("Humanoid")
+end
+
+local function teleport(pos, dur)
+    local r = getRoot()
+    if not r then return end
+    dur = dur or 0
+    if dur <= 0 then
+        r.CFrame = CFrame.new(pos)
+    else
+        TweenService:Create(r, TweenInfo.new(dur, Enum.EasingStyle.Linear), {CFrame = CFrame.new(pos)}):Play()
     end
-    return Loaded and tostring(Hwid) or tostring(LocalPlayer.UserId)
 end
 
-local function Notify(Title: string, Text: string)
-    pcall(function()
-        Services.StarterGui:SetCore("SendNotification", { Title = Title, Text = Text, Duration = 5 })
-    end)
+local function reqEntrance(pos)
+    if CommF then pcall(function() CommF:InvokeServer("requestEntrance", pos) end) end
 end
 
-local function FormatExpire(Expire: number): string
-    if Expire <= 0 then return "Lifetime" end
-    local Left = math.max(Expire - os.time(), 0)
-    local Days, Hours, Minutes = Left // 86400, Left % 86400 // 3600, Left % 3600 // 60
-    return Days > 0 and `{Days}d {Hours}h` or Hours > 0 and `{Hours}h {Minutes}m` or `{Minutes}m`
-end
-
-local Launcher = { Closed = false, Failed = false, Api = nil :: any, Queue = {} :: { () -> () } }
-
-function Launcher:Listen()
-    repeat
-        task.wait(0.1)
-        local Job = table.remove(self.Queue, 1)
-        if Job then task.spawn(Job) end
-    until self.Closed and #self.Queue == 0
-end
-
-function Launcher:Booting(): boolean
-    local Began = getgenv().XnhauBoot
-    return Began ~= nil and os.clock() - Began < 180
-end
-
-function Launcher:Ready(): boolean
-    return getgenv().XNHAU_API ~= nil and getgenv().XNHAU_API ~= self.Api
-end
-
-function Launcher:Load(Url: string)
-    table.insert(self.Queue, function()
-        local Loaded, Reply = pcall(function()
-            loadstring(game:HttpGet(Url))()
-        end)
-        if not Loaded then warn("[Xnhau Hub] " .. tostring(Reply)) end
-    end)
-end
-
-local Auth = {}
-
-function Auth:CheckLuarmor(Key: string): (boolean, any)
-    local Loaded, Sdk = pcall(function()
-        return loadstring(game:HttpGet(Config.Luarmor.Sdk))()
-    end)
-    if not Loaded or type(Sdk) ~= "table" then return false, "sdk_unreachable" end
-
-    Sdk.script_id = Config.Luarmor.ScriptId
-    local Checked, Reply = pcall(function()
-        return Sdk.check_key(Key)
-    end)
-    if not Checked or type(Reply) ~= "table" then return false, "check_error" end
-    if Reply.code ~= "KEY_VALID" then return false, Reply.code end
-
-    local Data = Reply.data or {}
-    local Expire = Data.auth_expire or 0
-    if Expire > 0 and Expire <= os.time() then return false, "KEY_EXPIRED" end
-    return true, Data
-end
-
-function Auth:LoadFlowAuth(Key: string): (boolean, string?, string?)
-    local Fetched, Page = pcall(request, { Url = Config.FlowAuth.Loaders[game.GameId], Method = "GET" })
-    local Chunk = Fetched and Page.StatusCode == 200 and loadstring(Page.Body)
-    if not Chunk then return false, Fetched and Page.StatusCode == 429 and "rate_limited" or "unreachable" end
-
-    local Env = getgenv()
-    local Active, Api = Env.XnhauActive, Env.XNHAU_API
-    Launcher.Api = Api
-    local Finished, Closed, Accepted, Reply = false, false, true, nil
-    table.insert(Launcher.Queue, function()
-        Env.XnhauBoot = os.clock()
-        Accepted, Reply = pcall(Chunk, Key)
-        Launcher.Failed = not Accepted
-        Env.XnhauBoot = nil
-        Finished = true
-        if Closed and not Accepted then
-            warn("[Xnhau Hub] " .. tostring(Reply))
-            Notify("Script stopped", "It stopped while loading. Run it again.")
+local function findNearestMonster(maxR)
+    local r = getRoot()
+    if not r then return nil end
+    maxR = maxR or 1000
+    local near, md = nil, math.huge
+    for _, o in pairs(workspace:GetChildren()) do
+        if o:IsA("Model") and o ~= getChar() then
+            local h = o:FindFirstChildOfClass("Humanoid")
+            local hrp = o:FindFirstChild("HumanoidRootPart")
+            if h and hrp and h.Health > 0 then
+                local d = (hrp.Position - r.Position).Magnitude
+                if d < md and d < maxR then md = d; near = o end
+            end
         end
-    end)
-
-    local Began = os.clock()
-    repeat
-        task.wait(0.1)
-        local Started = Env.XnhauActive and (not Active or Env.XNHAU_API ~= Api)
-    until Finished or Started or os.clock() - Began >= Config.FlowAuth.Timeout
-    Closed = Accepted
-    if Accepted then return true end
-    warn("[Xnhau Hub] " .. tostring(Reply))
-    return false, tostring(Reply):match("%[FlowAuthError:([%w_]+)%]") or "load_failed", (tostring(Reply):gsub("^.*%[FlowAuthError:[%w_]+%]%s*", ""))
-end
-
-function Auth:ShareLuarmorKey(Key: string, Data: any)
-    local Env = getgenv()
-    Env.script_key = Key
-    Env.key = Key
-    Env.key_expire = Data.auth_expire or 0
-    Env.key_note = Data.note or ""
-    Env.key_executions = Data.total_executions or 0
-    _G.script_key = Key
-    shared.script_key = Key
-    pcall(function()
-        getrenv().script_key = Key
-    end)
-end
-
-function Auth:Detect(Key: string): string?
-    if Key:lower():find("xnhau", 1, true) then return "FlowAuth" end
-    if Key:find("%W") then return nil end
-    return #Key == Config.Luarmor.KeyLength and "Luarmor" or #Key == Config.FlowAuth.KeyLength and "FlowAuth" or nil
-end
-
-function Auth:ResolveLuarmor(Key: string, Hooks: Hooks, Began: number)
-    local Valid, Reply = self:CheckLuarmor(Key)
-    if not Valid then
-        if Reply ~= "sdk_unreachable" and Reply ~= "check_error" then KeyStore:Write({}) end
-        return Hooks.OnRejected(LuarmorMessages[Reply] or LuarmorMessages.KEY_INVALID)
     end
-
-    KeyStore:Write({ key = Key })
-    self:ShareLuarmorKey(Key, Reply)
-    Hooks.OnUnlocked("Luarmor", Reply.auth_expire or 0, string.format("%.2fs", os.clock() - Began))
-    Launcher:Load(Config.Luarmor.Loader)
+    return near, md
 end
 
-function Auth:WaitTurn(Hooks: Hooks): boolean
-    local Env = getgenv()
-    while (Env.XnhauCooldown or 0) > os.time() do
-        if Launcher.Closed then return false end
-        Hooks.OnWait(Env.XnhauCooldown - os.time())
-        task.wait(1)
-    end
-    return not Launcher.Closed
-end
-
-function Auth:ResolveFlowAuth(Key: string, Hooks: Hooks, Began: number)
-    local Env = getgenv()
-    if not Config.FlowAuth.Loaders[game.GameId] then return Hooks.OnRejected("This game has no premium version yet.") end
-    if Env.XnhauRejected == Key then return Hooks.OnRejected(LuarmorMessages.KEY_INVALID) end
-
-    local Accepted, Code, Detail
-    for i = 1, 3 do
-        if not self:WaitTurn(Hooks) then return end
-        Hooks.OnStage("Checking your key...")
-        Accepted, Code, Detail = self:LoadFlowAuth(Key)
-        if Code ~= "rate_limited" then break end
-        Env.XnhauCooldown = os.time() + Config.FlowAuth.Cooldown
-    end
-
-    if Accepted then
-        KeyStore:Write({ key = Key })
-        return Hooks.OnUnlocked("FlowAuth", 0, string.format("%.2fs", os.clock() - Began))
-    end
-    if Code == "rate_limited" then return Hooks.OnRejected("Too many attempts. Try again in a few minutes.") end
-    if Code == "unreachable" then return Hooks.OnRejected(LuarmorMessages.sdk_unreachable) end
-    if Code == "load_failed" then return Hooks.OnRejected("The script stopped while loading. Try again.") end
-
-    if Code == "invalid_key" then Env.XnhauRejected = Key end
-    KeyStore:Write({})
-    Hooks.OnRejected(Code == "invalid_key" and LuarmorMessages.KEY_INVALID or Detail or LuarmorMessages.check_error)
-end
-
-function Auth:Resolve(Key: string, Hooks: Hooks)
-    local Provider = self:Detect(Key)
-    if not Provider then return Hooks.OnRejected("That doesn't look like a full key. Copy it again.") end
-
-    if Provider == "Luarmor" then Hooks.OnStage("Checking your key...") end
-    self["Resolve" .. Provider](self, Key, Hooks, os.clock())
-end
-
-local function Tween(Target: Instance, Time: number, Props: { [string]: any }, Style: Enum.EasingStyle?, Direction: Enum.EasingDirection?)
-    Services.TweenService:Create(Target, TweenInfo.new(Time, Style or Enum.EasingStyle.Quint, Direction or Enum.EasingDirection.Out), Props):Play()
-end
-
-local function New(Class: string, Props: { [string]: any }, Children: { Instance }?): any
-    local Object = Instance.new(Class)
-    if Object:IsA("GuiObject") then Object.BorderSizePixel = 0 end
-    for k, v in Props do
-        if k ~= "Parent" then (Object :: any)[k] = v end
-    end
-    for _, v in Children or {} do
-        v.Parent = Object
-    end
-    Object.Parent = Props.Parent
-    return Object
-end
-
-local function Label(Text: string, Position: UDim2, Size: UDim2, TextSize: number, Color: Color3, FontFace: Font, Parent: Instance): TextLabel
-    return New("TextLabel", {
-        BackgroundTransparency = 1,
-        FontFace = FontFace,
-        Position = Position,
-        Size = Size,
-        Text = Text,
-        TextColor3 = Color,
-        TextSize = TextSize,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        Parent = Parent,
-    })
-end
-
-local Pill = {}
-
-function Pill:Build()
-    self.Began = getgenv().XnhauBoot or os.clock()
-    self.Gui = New("ScreenGui", { Name = "XnhauPill", DisplayOrder = 998, ResetOnSpawn = false })
-    self.Lit = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.35, 0.35), NumberSequenceKeypoint.new(1, 0.8) })
-    self.Flow = New("UIGradient", { Transparency = self.Lit })
-    self.Stroke = New("UIStroke", { Color = Theme.Accent, Thickness = 1.5 }, { self.Flow })
-    self.Haze = New("UIGradient", { Transparency = NumberSequence.new(0.72, 1) })
-    self.Halo = New("UIStroke", { Color = Theme.Accent, Thickness = 4 }, { self.Haze })
-    self.Box = New("Frame", {
-        AnchorPoint = Vector2.new(0.5, 0),
-        BackgroundColor3 = Color3.new(1, 1, 1),
-        BackgroundTransparency = 0.06,
-        Position = UDim2.new(0.5, 0, 0, -120),
-        Size = UDim2.fromOffset(290, 52),
-        Parent = self.Gui,
-    }, { New("UICorner", { CornerRadius = UDim.new(0, 10) }), New("UIGradient", { Color = ColorSequence.new(Theme.Base, Theme.Deep) }), self.Stroke })
-    New("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = self.Box }, { New("UICorner", { CornerRadius = UDim.new(0, 10) }), self.Halo })
-    New("ImageLabel", { BackgroundTransparency = 1, Image = Logos.Quantum, Position = UDim2.fromOffset(12, 9), ScaleType = Enum.ScaleType.Fit, Size = UDim2.fromOffset(40, 30), Parent = self.Box })
-    self.Title = Label("", UDim2.fromOffset(62, 7), UDim2.new(1, -108, 0, 18), 16, Theme.Text, Faces.Body, self.Box)
-    self.Detail = Label("", UDim2.fromOffset(62, 25), UDim2.new(1, -74, 0, 15), 13, Theme.Muted, Faces.Body, self.Box)
-    self.Clock = Label("0s", UDim2.new(1, -52, 0, 7), UDim2.fromOffset(40, 18), 13, Theme.Soft, Faces.Body, self.Box)
-    self.Clock.TextXAlignment = Enum.TextXAlignment.Right
-    local Line = New("Frame", { BackgroundColor3 = Theme.Line, BackgroundTransparency = 0.5, ClipsDescendants = true, Position = UDim2.new(0, 12, 1, -6), Size = UDim2.new(1, -24, 0, 2), Parent = self.Box })
-    self.Fill = New("Frame", { BackgroundColor3 = Theme.Accent, Parent = Line })
-    self.Sweep = Services.TweenService:Create(self.Fill, TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1), { Position = UDim2.fromScale(1, 0) })
-    self.Gui.Parent = getgenv().HIDEUI or gethui and gethui() or Services.CoreGui
-    Tween(self.Box, 0.4, { Position = UDim2.new(0.5, 0, 0, 10) })
-    for _, v in { self.Flow, self.Haze } do
-        Services.TweenService:Create(v, TweenInfo.new(3, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1), { Rotation = 360 }):Play()
-    end
-    task.spawn(function(Gui: ScreenGui)
-        while self.Gui == Gui do
-            self.Clock.Text = `{math.floor(os.clock() - self.Began)}s`
-            task.wait(0.5)
-        end
-    end, self.Gui)
-end
-
-function Pill:Show(Title: string, Detail: string, Color: Color3, Amount: number?)
-    if not self.Gui then self:Build() end
-    self.Title.Text = Title
-    self.Detail.Text = Detail
-    self.Clock.Visible = Amount == nil
-    Tween(self.Stroke, 0.25, { Color = Color })
-    Tween(self.Halo, 0.25, { Color = Color })
-    self.Flow.Transparency = Amount == 1 and NumberSequence.new(0) or self.Lit
-    Tween(self.Fill, 0.25, { BackgroundColor3 = Color })
-    if Amount then
-        self.Sweep:Cancel()
-        self.Fill.Position = UDim2.new()
-        Tween(self.Fill, 0.3, { Size = UDim2.fromScale(Amount, 1) })
-    elseif self.Sweep.PlaybackState ~= Enum.PlaybackState.Playing then
-        self.Fill.Position = UDim2.fromScale(-0.35, 0)
-        self.Fill.Size = UDim2.fromScale(0.35, 1)
-        self.Sweep:Play()
+local function attack()
+    local c = getChar()
+    if not c then return end
+    for _, t in pairs(c:GetChildren()) do
+        if t:IsA("Tool") then pcall(function() t:Activate() end) end
     end
 end
 
-function Pill:Hide()
-    if not self.Gui then return end
-    self.Sweep:Cancel()
-    Tween(self.Box, 0.3, { Position = UDim2.new(0.5, 0, 0, -120) }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
-    task.delay(0.35, self.Gui.Destroy, self.Gui)
-    self.Gui = nil
+-- ============================================================
+-- ESP
+-- ============================================================
+local hasDrawing = pcall(function() return Drawing end)
+
+local function removeESP(k)
+    local e = S.ESPObjects[k]
+    if not e then return end
+    for _, o in pairs(e) do
+        if o and o.Remove then pcall(function() o:Remove() end) end
+    end
+    S.ESPObjects[k] = nil
 end
 
-function Pill:Track(Delay: number)
+local function clearESP()
+    for k in pairs(S.ESPObjects) do removeESP(k) end
+end
+
+local function createESP(k, color)
+    if not hasDrawing then return end
+    removeESP(k)
+    local box = Drawing.new("Square")
+    box.Thickness = 1 box.Color = color box.Filled = false box.Visible = false
+    local name = Drawing.new("Text")
+    name.Size = 14 name.Color = Color3.new(1,1,1) name.Center = true name.Outline = true name.Visible = false
+    S.ESPObjects[k] = {box = box, name = name}
+end
+
+local function updateESP(target, k, color, label)
+    local e = S.ESPObjects[k]
+    if not e then return end
+    local hrp = target and (target:IsA("BasePart") and target or target:FindFirstChild("HumanoidRootPart"))
+    if not hrp then
+        e.box.Visible = false
+        e.name.Visible = false
+        return
+    end
+    local pos, on = Camera:WorldToViewportPoint(hrp.Position)
+    if not on then
+        e.box.Visible = false
+        e.name.Visible = false
+        return
+    end
+    local d = (hrp.Position - Camera.CFrame.Position).Magnitude
+    local sc = math.clamp(1/d, 0.0005, 0.05)
+    local sz = Vector2.new(1500*sc, 2500*sc)
+    e.box.Size = sz
+    e.box.Position = Vector2.new(pos.X - sz.X/2, pos.Y - sz.Y/2)
+    e.box.Visible = true
+    e.name.Text = label
+    e.name.Position = Vector2.new(pos.X, pos.Y - sz.Y/2 - 18)
+    e.name.Visible = true
+end
+
+-- ============================================================
+-- FLY
+-- ============================================================
+local function stopFly()
+    S.Fly = false
+    if S.FlyBV then S.FlyBV:Destroy() S.FlyBV = nil end
+    if S.FlyBG then S.FlyBG:Destroy() S.FlyBG = nil end
+end
+
+local function startFly()
+    local r = getRoot()
+    if not r then return end
+    stopFly()
+    S.Fly = true
+    local bv = Instance.new("BodyVelocity")
+    bv.MaxForce = Vector3.new(1e5, 1e5, 1e5) bv.Velocity = Vector3.zero bv.Parent = r
+    S.FlyBV = bv
+    local bg = Instance.new("BodyGyro")
+    bg.MaxTorque = Vector3.new(1e5, 1e5, 1e5) bg.P = 1e4 bg.D = 500 bg.Parent = r
+    S.FlyBG = bg
     task.spawn(function()
-        task.wait(Delay)
-        local Tracked = Launcher:Booting()
-        while Launcher:Booting() and not Launcher:Ready() do
-            self:Show("Loading Xnhau Hub", "This can take up to a minute", Theme.Accent)
-            task.wait(0.5)
+        while S.Fly and S.FlyBV do
+            RunService.Heartbeat:Wait()
+            local rr = getRoot()
+            if not rr then break end
+            local mv = Vector3.zero
+            if UserInputService:IsKeyDown(Enum.KeyCode.W) then mv += Vector3.new(0,0,-1) end
+            if UserInputService:IsKeyDown(Enum.KeyCode.S) then mv += Vector3.new(0,0,1) end
+            if UserInputService:IsKeyDown(Enum.KeyCode.A) then mv += Vector3.new(-1,0,0) end
+            if UserInputService:IsKeyDown(Enum.KeyCode.D) then mv += Vector3.new(1,0,0) end
+            if UserInputService:IsKeyDown(Enum.KeyCode.Space) then mv += Vector3.new(0,1,0) end
+            if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then mv += Vector3.new(0,-1,0) end
+            if mv.Magnitude > 0 then
+                S.FlyBV.Velocity = Camera.CFrame:VectorToWorldSpace(mv.Unit) * S.FlySpeed
+            else
+                S.FlyBV.Velocity = Vector3.zero
+            end
+            S.FlyBG.CFrame = Camera.CFrame
         end
-        if Tracked and Launcher:Ready() and not Launcher.Failed then
-            self:Show("Xnhau Hub is ready", "You can use it now", Theme.Pass, 1)
-            task.wait(1.5)
+    end)
+end
+
+-- ============================================================
+-- FARM
+-- ============================================================
+local function stopFarm()
+    S.AutoFarm = false
+    if S.FarmThread then task.cancel(S.FarmThread) S.FarmThread = nil end
+end
+
+local function startFarm()
+    stopFarm()
+    S.AutoFarm = true
+    S.FarmThread = task.spawn(function()
+        while S.AutoFarm do
+            task.wait(0.1)
+            local m = findNearestMonster(S.FarmRange)
+            if m then
+                local hrp = m:FindFirstChild("HumanoidRootPart")
+                if hrp then
+                    teleport(hrp.Position + Vector3.new(0, 3, 0), 0)
+                    task.wait(0.08)
+                    attack()
+                end
+            end
         end
-        self:Hide()
     end)
 end
 
-local Interface = {}
-Interface.__index = Interface
+-- ============================================================
+-- UI: BUILD
+-- ============================================================
+local gui = Instance.new("ScreenGui")
+gui.Name = "XnhauHub_Glass"
+gui.ResetOnSpawn = false
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.Parent = CoreGui
 
-function Interface.new()
-    local self = setmetatable({ Busy = false, Firsts = {}, Pages = {}, Rest = NumberSequence.new(0.7, 0) }, Interface)
-
-    self.Gui = New("ScreenGui", {
-        Name = "XN_" .. math.random(1e6),
-        ClipToDeviceSafeArea = false,
-        DisplayOrder = 999,
-        IgnoreGuiInset = true,
-        ResetOnSpawn = false,
-        ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-    })
-    self.Backdrop = New("Frame", {
-        Active = true,
-        BackgroundColor3 = Theme.Base,
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(-200, -200),
-        Size = UDim2.new(1, 400, 1, 400),
-        Parent = self.Gui,
-    })
-    self.Stage = New("Frame", {
-        AnchorPoint = Vector2.new(0, 0.5),
-        BackgroundTransparency = 1,
-        Parent = self.Gui,
-    })
-    self.Scale = New("UIScale", { Parent = self.Stage })
-
-    self:BuildSlab()
-    self.Logo = New("ImageLabel", {
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        BackgroundTransparency = 1,
-        Image = Logos.Quantum,
-        ScaleType = Enum.ScaleType.Fit,
-        Parent = self.Stage,
-    })
-    self.Body = New("Frame", { BackgroundTransparency = 1, Size = UDim2.fromOffset(320, 282), Parent = self.Stage })
-    self:BuildInput()
-    self:BuildMenus()
-    task.spawn(Services.ContentProvider.PreloadAsync, Services.ContentProvider, { self.Pages[2] })
-    self.Unlock = self.Firsts[1]
-    self:Select(self.Unlock, 1)
-    self:BuildFooter()
-
-    self.Gui.Parent = getgenv().HIDEUI or gethui and gethui() or Services.CoreGui
-    self:Fit()
-    self.Gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() self:Fit() end)
-    self.Stage.Position = self.Away
-    Tween(self.Backdrop, 0.3, { BackgroundTransparency = 0.7 })
-    Tween(self.Stage, 0.45, { Position = UDim2.fromScale(0, 0.5) })
-    return self
+local function corner(p, r)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, r or 10)
+    c.Parent = p
+    return c
 end
 
-function Interface:Fit()
-    local Screen = self.Gui.AbsoluteSize
-    local Layout = Screen.Y < 500 and Screen.X > Screen.Y and Layouts.Wide or Layouts.Tall
-    local Scale = math.min(Screen.X / Layout.Size.X, Screen.Y / Layout.Size.Y, 1.6)
-
-    self.Scale.Scale = Scale
-    self.Away = UDim2.new(0, -(Layout.Edge + 130) * Scale, 0.5, 0)
-    self.Stage.Size = UDim2.fromOffset(Layout.Size.X, Layout.Size.Y)
-    self.Slab.Position = UDim2.fromOffset(Layout.Edge - 440, Layout.Size.Y / 2 - 94)
-    self.Edge.Size = UDim2.fromOffset(4 / Scale, Screen.Y / Scale * 1.06)
-    self:PlaceBanner(Layout, Screen.Y / Scale)
-    self.Body.Position = UDim2.fromOffset(Layout.Body.X, Layout.Body.Y)
-    self.Footer.Position = UDim2.fromOffset(Layout.Footer.X, Layout.Footer.Y)
-    self.Logo.Position = UDim2.fromOffset(Layout.Logo.X, Layout.Logo.Y)
-    self.Logo.Size = UDim2.fromOffset(Layout.LogoWidth, Layout.LogoWidth * 0.755)
+local function stroke(p, c, t, th)
+    local s = Instance.new("UIStroke")
+    s.Color = c or Color3.new(1,1,1)
+    s.Transparency = t or 0.5
+    s.Thickness = th or 1.5
+    s.Parent = p
+    return s
 end
 
-function Interface:BuildSlab()
-    self.Slab = New("Frame", {
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        BackgroundColor3 = Color3.new(1, 1, 1),
-        Rotation = 12,
-        Size = UDim2.fromOffset(900, 1600),
-        Parent = self.Stage,
-    }, { New("UIGradient", { Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Theme.Base), ColorSequenceKeypoint.new(0.6, Theme.Base), ColorSequenceKeypoint.new(1, Theme.Deep) }) }) })
-    New("Frame", {
-        BackgroundColor3 = Theme.Base,
-        Position = UDim2.fromScale(1, 0),
-        Size = UDim2.new(0, 70, 1, 0),
-        Parent = self.Slab,
-    }, { New("UIGradient", { Transparency = NumberSequence.new(0.45, 1) }) })
+-- Main window (glass)
+local main = Instance.new("Frame")
+main.Size = UDim2.new(0, 680, 0, 460)
+main.Position = UDim2.new(0.5, -340, 0.5, -230)
+main.BackgroundColor3 = Colors.glass
+main.BackgroundTransparency = 0.72
+main.BorderSizePixel = 0
+main.Parent = gui
+corner(main, 14)
+local mainStroke = stroke(main, Colors.theme, 0.4, 1.5)
+addTheme(function()
+    main.BackgroundColor3 = Colors.glass
+    mainStroke.Color = Colors.theme
+end)
 
-    self.BannerFade = New("UIGradient", { Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.5), NumberSequenceKeypoint.new(0.6, 0.65), NumberSequenceKeypoint.new(1, 1) }) })
-    self.Banner = New("ImageLabel", {
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        BackgroundTransparency = 1,
-        Image = `rbxthumb://type=GameThumbnail&id={game.PlaceId}&w=768&h=432`,
-        ImageColor3 = Theme.Soft,
-        Rotation = -12,
-        ScaleType = Enum.ScaleType.Crop,
-    }, { self.BannerFade })
-    self.Clip = New("CanvasGroup", { AnchorPoint = Vector2.new(1, 0.5), BackgroundTransparency = 1, Parent = self.Slab }, { self.Banner })
-
-    self.Edge = New("Frame", {
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        BackgroundColor3 = Theme.Accent,
-        BackgroundTransparency = 0.4,
-        Position = UDim2.fromScale(1, 0.5),
-        Parent = self.Slab,
-    }, { New("UIGradient", { Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0), NumberSequenceKeypoint.new(1, 1) }) }) })
-    self.Halo = New("Frame", {
-        AnchorPoint = Vector2.new(0.5, 0),
-        BackgroundColor3 = Theme.Accent,
-        BackgroundTransparency = 1,
-        Position = UDim2.fromScale(0.5, 0),
-        Size = UDim2.new(0, 12, 1, 0),
-        Parent = self.Edge,
-    }, { New("UIGradient", { Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.8), NumberSequenceKeypoint.new(1, 1) }) }) })
-    self.Spark = New("ImageLabel", {
-        AnchorPoint = Vector2.new(0.5, 0),
-        BackgroundTransparency = 1,
-        Image = Logos.Spark,
-        ImageColor3 = Theme.Text,
-        Size = UDim2.new(0, 10, 0.22, 0),
-        Visible = false,
-        Parent = self.Edge,
-    })
-    self.SparkMotion = Services.TweenService:Create(self.Spark, TweenInfo.new(1.1, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1), { Position = UDim2.fromScale(0.5, -0.22) })
-end
-
-function Interface:PlaceBanner(Layout: any, Height: number)
-    local Top = math.min((Layout.Size.Y - Height) / 2, 0)
-    local Bottom = Layout.Fade == 0 and Layout.Size.Y - Top or Layout.Banner.Y
-    local Offset = Vector2.new(Layout.Banner.X / 2 - 60 - Layout.Edge + 440, (Top + Bottom) / 2 - Layout.Size.Y / 2 + 94)
-    local Cos, Sin = math.cos(math.rad(12)), math.sin(math.rad(12))
-    local Center = Vector2.new(Offset.X * Cos + Offset.Y * Sin, Offset.Y * Cos - Offset.X * Sin)
-    local Size = Vector2.new(Layout.Banner.X, Bottom - Top)
-
-    self.BannerFade.Rotation = Layout.Fade
-    self.Banner.Size = UDim2.fromOffset(Size.X, Size.Y)
-    self.Banner.Position = UDim2.new(1, Center.X - 450, 0.5, 0)
-    self.Clip.Position = UDim2.new(1, 0, 0.5, Center.Y)
-    self.Clip.Size = UDim2.fromOffset(450 - Center.X + (Size.X * Cos + Size.Y * Sin) / 2, Size.X * Sin + Size.Y * Cos)
-end
-
-function Interface:Ignite(Color: Color3, Dim: number)
-    Tween(self.Edge, 0.3, { BackgroundColor3 = Color, BackgroundTransparency = Dim * 0.4 })
-    Tween(self.Halo, 0.3, { BackgroundColor3 = Color, BackgroundTransparency = Dim })
-end
-
-function Interface:BuildInput()
-    local Field = New("Frame", { BackgroundColor3 = Theme.Line, BackgroundTransparency = 0.6, Size = UDim2.fromOffset(320, 40), Parent = self.Body }, { New("UICorner", { CornerRadius = UDim.new(0, 6) }) })
-    self.Input = New("TextBox", {
-        BackgroundTransparency = 1,
-        ClearTextOnFocus = false,
-        ClipsDescendants = true,
-        FontFace = Faces.Mono,
-        PlaceholderColor3 = Theme.Muted,
-        PlaceholderText = "Paste your premium key",
-        Position = UDim2.fromOffset(12, 0),
-        Size = UDim2.fromOffset(270, 40),
-        Text = KeyStore:Read(),
-        TextColor3 = Theme.Text,
-        TextSize = 14,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        Parent = Field,
-    })
-    self.Mask = Label("", UDim2.fromOffset(12, 0), UDim2.fromOffset(270, 40), 14, Theme.Text, Faces.Mono, Field)
-
-    self.Flow = New("UIGradient", { Rotation = 90, Transparency = self.Rest })
-    self.Stroke = New("UIStroke", { Color = Theme.Accent, Thickness = 1.5, Transparency = 1, Parent = Field }, { self.Flow })
-    self.Motion = Services.TweenService:Create(self.Flow, TweenInfo.new(1.4, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1), { Rotation = 450 })
-
-    self.Input.Focused:Connect(function() self:Glow(Theme.Accent, 0) end)
-    self.Input.FocusLost:Connect(function(EnterPressed: boolean)
-        self:Glow(Theme.Accent, 1)
-        if EnterPressed then self:Submit() end
+-- Draggable
+do
+    local dragging, start, startPos
+    main.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = true
+            start = i.Position
+            startPos = main.Position
+            i.Changed:Connect(function()
+                if i.UserInputState == Enum.UserInputState.End then dragging = false end
+            end)
+        end
     end)
-
-    local Toggle = New("TextButton", { BackgroundTransparency = 1, Position = UDim2.fromOffset(282, 2), Size = UDim2.fromOffset(36, 36), Text = "", Parent = Field })
-    self.Eye = New("ImageLabel", {
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        BackgroundTransparency = 1,
-        ImageColor3 = Theme.Soft,
-        Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.fromOffset(20, 20),
-        Parent = Toggle,
-    })
-    Toggle.Activated:Connect(function() self:Reveal(not self.Shown) end)
-    self.Input:GetPropertyChangedSignal("Text"):Connect(function()
-        self:Reveal(self.Shown)
-        self:Ignite(Theme.Accent, self.Input.Text == "" and 1 or 0.4)
+    UserInputService.InputChanged:Connect(function(i)
+        if dragging and i.UserInputType == Enum.UserInputType.MouseMovement then
+            local d = i.Position - start
+            main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+        end
     end)
-    self:Reveal(false)
-    self:Ignite(Theme.Accent, self.Input.Text == "" and 1 or 0.4)
-
-    self.Status = Label("Enter a key for premium, or play free.", UDim2.fromOffset(0, 48), UDim2.fromOffset(320, 36), 15, Theme.Muted, Faces.Body, self.Body)
-    self.Status.TextWrapped = true
-    self.Status.TextYAlignment = Enum.TextYAlignment.Top
 end
 
-function Interface:Glow(Color: Color3, Transparency: number)
-    self.Stroke.Color = Color
-    Tween(self.Stroke, 0.2, { Transparency = Transparency })
+-- Top bar
+local topBar = Instance.new("Frame")
+topBar.Size = UDim2.new(1, 0, 0, 58)
+topBar.BackgroundTransparency = 1
+topBar.Parent = main
+
+local logo = Instance.new("ImageLabel")
+logo.Size = UDim2.new(0, 40, 0, 40)
+logo.Position = UDim2.new(0, 14, 0.5, -20)
+logo.BackgroundTransparency = 1
+logo.Image = "rbxassetid://103851320315196"
+logo.Parent = topBar
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(0, 260, 0, 24)
+title.Position = UDim2.new(0, 62, 0, 8)
+title.BackgroundTransparency = 1
+title.Text = "Xnhau Hub"
+title.TextColor3 = Colors.text
+title.TextSize = 22
+title.Font = Enum.Font.GothamBold
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = topBar
+addTheme(function() title.TextColor3 = Colors.text end)
+
+local subtitle = Instance.new("TextLabel")
+subtitle.Size = UDim2.new(0, 260, 0, 16)
+subtitle.Position = UDim2.new(0, 62, 0, 32)
+subtitle.BackgroundTransparency = 1
+subtitle.Text = "Glass Edition"
+subtitle.TextColor3 = Colors.textSub
+subtitle.TextSize = 12
+subtitle.Font = Enum.Font.Gotham
+subtitle.TextXAlignment = Enum.TextXAlignment.Left
+subtitle.Parent = topBar
+addTheme(function() subtitle.TextColor3 = Colors.textSub end)
+
+-- Color picker button
+local colorBtn = Instance.new("TextButton")
+colorBtn.Size = UDim2.new(0, 90, 0, 30)
+colorBtn.Position = UDim2.new(1, -132, 0.5, -15)
+colorBtn.Text = "🎨 Màu"
+colorBtn.TextSize = 13
+colorBtn.Font = Enum.Font.GothamBold
+colorBtn.BorderSizePixel = 0
+colorBtn.Parent = topBar
+corner(colorBtn, 8)
+addTheme(function()
+    colorBtn.BackgroundColor3 = Colors.theme
+    colorBtn.TextColor3 = Colors.textOnTheme
+end)
+
+-- Close button
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.new(0, 30, 0, 30)
+closeBtn.Position = UDim2.new(1, -38, 0.5, -15)
+closeBtn.Text = "✕"
+closeBtn.TextSize = 18
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.BorderSizePixel = 0
+closeBtn.Parent = topBar
+corner(closeBtn, 8)
+addTheme(function()
+    closeBtn.BackgroundColor3 = Colors.theme
+    closeBtn.TextColor3 = Colors.textOnTheme
+end)
+closeBtn.MouseButton1Click:Connect(function() gui:Destroy() end)
+
+-- ============================================================
+-- SIDEBAR
+-- ============================================================
+local sidebar = Instance.new("Frame")
+sidebar.Size = UDim2.new(0, 150, 1, -66)
+sidebar.Position = UDim2.new(0, 8, 0, 60)
+sidebar.BackgroundTransparency = 1
+sidebar.Parent = main
+
+-- Content area
+local content = Instance.new("Frame")
+content.Size = UDim2.new(1, -170, 1, -70)
+content.Position = UDim2.new(0, 162, 0, 60)
+content.BackgroundTransparency = 1
+content.Parent = main
+
+-- ============================================================
+-- BUILDERS
+-- ============================================================
+local function makeCard(parent, y, h)
+    local f = Instance.new("Frame")
+    f.Size = UDim2.new(1, 0, 0, h or 44)
+    f.Position = UDim2.new(0, 0, 0, y)
+    f.BackgroundColor3 = Colors.glass
+    f.BackgroundTransparency = Colors.cardT
+    f.BorderSizePixel = 0
+    f.Parent = parent
+    corner(f, 8)
+    addTheme(function()
+        f.BackgroundColor3 = Colors.glass
+        f.BackgroundTransparency = Colors.cardT
+    end)
+    return f
 end
 
-function Interface:Reveal(Shown: boolean)
-    self.Shown = Shown
-    self.Eye.Image = Logos[Shown and "Shown" or "Hidden"]
-    self.Input.TextTransparency = (Shown or self.Input.Text == "") and 0 or 1
-    self.Mask.Text = Shown and "" or string.rep("•", math.min(#self.Input.Text, 30))
+local function makeTabButton(parent, index, name, icon)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, 0, 0, 40)
+    btn.Position = UDim2.new(0, 0, 0, (index-1) * 46)
+    btn.Text = ""
+    btn.AutoButtonColor = false
+    btn.BorderSizePixel = 0
+    btn.BackgroundTransparency = 1
+    btn.Parent = parent
+
+    local bg = Instance.new("Frame")
+    bg.Size = UDim2.new(1, 0, 1, 0)
+    bg.BackgroundColor3 = Colors.theme
+    bg.BackgroundTransparency = 1
+    bg.BorderSizePixel = 0
+    bg.Parent = btn
+    corner(bg, 8)
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, -40, 1, 0)
+    lbl.Position = UDim2.new(0, 38, 0, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = name
+    lbl.TextColor3 = Colors.text
+    lbl.TextSize = 15
+    lbl.Font = Enum.Font.GothamBold
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Parent = btn
+    addTheme(function() lbl.TextColor3 = Colors.text end)
+
+    local ic = Instance.new("TextLabel")
+    ic.Size = UDim2.new(0, 24, 0, 24)
+    ic.Position = UDim2.new(0, 10, 0.5, -12)
+    ic.BackgroundTransparency = 1
+    ic.Text = icon or "•"
+    ic.TextSize = 16
+    ic.Parent = btn
+    addTheme(function() ic.TextColor3 = Colors.theme end)
+
+    return btn, bg, lbl, ic
 end
 
-function Interface:Select(Title: TextLabel, Order: number)
-    if self.Active == Title then return end
-    if self.Active then self.Active.TextColor3 = Theme.Soft end
-    self.Active = Title
-    Title.TextColor3 = Theme.Text
-    Tween(self.Cursor, 0.18, { Position = UDim2.fromOffset(0, 92 + (Order - 1) * 38) })
+-- ============================================================
+-- TABS
+-- ============================================================
+local TabList = {
+    {name = "Farm", icon = "🌾"},
+    {name = "Teleport", icon = "🗺"},
+    {name = "ESP", icon = "👁"},
+    {name = "Fly", icon = "🕊"},
+    {name = "Player", icon = "👤"},
+    {name = "Config", icon = "⚙"},
+}
+
+local Pages = {}
+local TabButtons = {}
+
+for i, t in ipairs(TabList) do
+    local btn, bg, lbl, ic = makeTabButton(sidebar, i, t.name, t.icon)
+    TabButtons[i] = {btn = btn, bg = bg}
+    local page = Instance.new("Frame")
+    page.Size = UDim2.new(1, 0, 1, 0)
+    page.BackgroundTransparency = 1
+    page.Visible = (i == 1)
+    page.Parent = content
+    Pages[i] = page
+
+    btn.MouseButton1Click:Connect(function()
+        for j, p in pairs(Pages) do
+            p.Visible = (j == i)
+            local t2 = TabButtons[j]
+            if t2 then
+                if j == i then
+                    t2.bg.BackgroundTransparency = 0
+                else
+                    t2.bg.BackgroundTransparency = 1
+                end
+            end
+        end
+    end)
 end
 
-function Interface:Entry(Page: Frame, Order: number, Text: string, Callback: () -> ()): TextLabel
-    local Button = New("TextButton", {
-        AutoButtonColor = false,
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(0, (Order - 1) * 38),
-        Size = UDim2.fromOffset(320, 36),
-        Text = "",
-        Parent = Page,
-    })
-    New("ImageLabel", {
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        BackgroundTransparency = 1,
-        Image = Logos[Text],
-        Position = UDim2.fromOffset(24, 18),
-        ScaleType = Enum.ScaleType.Fit,
-        Size = UDim2.fromOffset(22, 22),
-        Parent = Button,
-    })
-    local Title = Label(Text, UDim2.fromOffset(46, 0), UDim2.new(1, -46, 1, 0), 20, Theme.Soft, Faces.Menu, Button)
+-- Default active tab
+TabButtons[1].bg.BackgroundTransparency = 0
 
-    Button.MouseEnter:Connect(function() self:Select(Title, Order) end)
-    Button.Activated:Connect(Callback)
-    return Title
-end
+-- ============================================================
+-- COMPONENT BUILDERS
+-- ============================================================
+local function makeToggle(parent, y, label, default, onChange)
+    local card = makeCard(parent, y, 44)
 
-function Interface:BuildMenus()
-    local function CopyLink(Name: string, Link: string)
-        setclipboard(Link)
-        self:Say(`{Name} link copied. Paste it in your browser.`, Theme.Text)
-    end
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, -80, 1, 0)
+    lbl.Position = UDim2.new(0, 14, 0, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = label
+    lbl.TextColor3 = Colors.text
+    lbl.TextSize = 14
+    lbl.Font = Enum.Font.Gotham
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Parent = card
+    addTheme(function() lbl.TextColor3 = Colors.text end)
 
-    self.Cursor = New("Frame", {
-        BackgroundColor3 = Theme.Accent,
-        Position = UDim2.fromOffset(0, 92),
-        Size = UDim2.fromOffset(320, 36),
-        Parent = self.Body,
-    }, {
-        New("UICorner", { CornerRadius = UDim.new(0, 6) }),
-        New("UIGradient", { Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.4, 0.2), NumberSequenceKeypoint.new(1, 1) }) }),
-    })
+    local switch = Instance.new("Frame")
+    switch.Size = UDim2.new(0, 42, 0, 22)
+    switch.Position = UDim2.new(1, -56, 0.5, -11)
+    switch.BackgroundColor3 = Colors.themeDark
+    switch.BackgroundTransparency = 0.5
+    switch.BorderSizePixel = 0
+    switch.Parent = card
+    corner(switch, 11)
 
-    for i, v in {
-        {
-            { "Unlock premium", function() self:Submit() end },
-            { "Play free version", function() self:LaunchFree() end },
-            { "Get a key", function() self:Open(2) end },
-            { "Join Discord", function() CopyLink("Discord", Config.Discord) end },
-            { "Close", function() self:Close() end },
-        },
-        {
-            { "Lootlabs", function() CopyLink("Lootlabs", Config.KeyLinks.Lootlabs) end },
-            { "Linkvertise", function() CopyLink("Linkvertise", Config.KeyLinks.Linkvertise) end },
-            { "Back", function() self:Open(1) end },
-        },
-    } do
-        self.Pages[i] = New("Frame", {
-            BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(0, 92),
-            Size = UDim2.fromOffset(320, #v * 38),
-            Visible = i == 1,
-            ZIndex = 2,
-            Parent = self.Body,
-        })
-        for k, e in v do
-            local Title = self:Entry(self.Pages[i], k, e[1], e[2])
-            if k == 1 then self.Firsts[i] = Title end
+    local dot = Instance.new("Frame")
+    dot.Size = UDim2.new(0, 16, 0, 16)
+    dot.Position = UDim2.new(0, 3, 0.5, -8)
+    dot.BackgroundColor3 = Color3.new(1,1,1)
+    dot.BorderSizePixel = 0
+    dot.Parent = switch
+    corner(dot, 8)
+
+    local on = default or false
+
+    local function setState(v)
+        on = v
+        if v then
+            switch.BackgroundColor3 = Colors.theme
+            switch.BackgroundTransparency = 0
+            TweenService:Create(dot, TweenInfo.new(0.18), {Position = UDim2.new(1, -19, 0.5, -8)}):Play()
+        else
+            switch.BackgroundColor3 = Colors.themeDark
+            switch.BackgroundTransparency = 0.5
+            TweenService:Create(dot, TweenInfo.new(0.18), {Position = UDim2.new(0, 3, 0.5, -8)}):Play()
         end
     end
+    setState(on)
+
+    local click = Instance.new("TextButton")
+    click.Size = UDim2.new(1, 0, 1, 0)
+    click.BackgroundTransparency = 1
+    click.Text = ""
+    click.Parent = card
+    click.MouseButton1Click:Connect(function()
+        setState(not on)
+        if onChange then pcall(onChange, on) end
+    end)
+
+    addTheme(function()
+        switch.BackgroundColor3 = on and Colors.theme or Colors.themeDark
+    end)
+
+    return card
 end
 
-function Interface:BuildFooter()
-    self.Footer = New("Frame", { BackgroundTransparency = 1, Size = UDim2.fromOffset(210, 32), Parent = self.Stage })
-    local Avatar = New("ImageLabel", { BackgroundColor3 = Theme.Line, Size = UDim2.fromOffset(32, 32), Parent = self.Footer }, { New("UICorner", { CornerRadius = UDim.new(1, 0) }) })
-    Label(LocalPlayer.DisplayName, UDim2.fromOffset(42, 0), UDim2.fromOffset(168, 17), 15, Theme.Text, Faces.Body, self.Footer)
-    Label(`HWID {GetHwid():sub(1, 8)}`, UDim2.fromOffset(42, 17), UDim2.fromOffset(168, 15), 12, Theme.Muted, Faces.Body, self.Footer)
+local function makeSlider(parent, y, label, min, max, default, onChange)
+    local card = makeCard(parent, y, 60)
 
-    task.spawn(pcall, function()
-        Avatar.Image = Services.Players:GetUserThumbnailAsync(LocalPlayer.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, -60, 0, 20)
+    lbl.Position = UDim2.new(0, 14, 0, 6)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = label
+    lbl.TextColor3 = Colors.text
+    lbl.TextSize = 14
+    lbl.Font = Enum.Font.Gotham
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Parent = card
+    addTheme(function() lbl.TextColor3 = Colors.text end)
+
+    local valueLbl = Instance.new("TextLabel")
+    valueLbl.Size = UDim2.new(0, 60, 0, 20)
+    valueLbl.Position = UDim2.new(1, -74, 0, 6)
+    valueLbl.BackgroundTransparency = 1
+    valueLbl.Text = tostring(default)
+    valueLbl.TextColor3 = Colors.theme
+    valueLbl.TextSize = 14
+    valueLbl.Font = Enum.Font.GothamBold
+    valueLbl.TextXAlignment = Enum.TextXAlignment.Right
+    valueLbl.Parent = card
+    addTheme(function() valueLbl.TextColor3 = Colors.theme end)
+
+    local track = Instance.new("Frame")
+    track.Size = UDim2.new(1, -28, 0, 8)
+    track.Position = UDim2.new(0, 14, 0, 34)
+    track.BackgroundColor3 = Color3.fromRGB(200, 200, 210)
+    track.BackgroundTransparency = 0.5
+    track.BorderSizePixel = 0
+    track.Parent = card
+    corner(track, 4)
+
+    local fill = Instance.new("Frame")
+    fill.Size = UDim2.new(0, 0, 1, 0)
+    fill.BackgroundColor3 = Colors.theme
+    fill.BorderSizePixel = 0
+    fill.Parent = track
+    corner(fill, 4)
+    addTheme(function() fill.BackgroundColor3 = Colors.theme end)
+
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.new(0, 16, 0, 16)
+    knob.Position = UDim2.new(0, -8, 0.5, -8)
+    knob.BackgroundColor3 = Color3.new(1,1,1)
+    knob.BorderSizePixel = 0
+    knob.Parent = fill
+    corner(knob, 8)
+    local ks = stroke(knob, Colors.theme, 0, 2)
+    addTheme(function() ks.Color = Colors.theme end)
+
+    local val = default
+    local function update(v)
+        val = math.clamp(v, min, max)
+        local pct = (val - min) / (max - min)
+        fill.Size = UDim2.new(pct, 0, 1, 0)
+        valueLbl.Text = tostring(math.floor(val))
+        if onChange then pcall(onChange, val) end
+    end
+    update(default)
+
+    local dragging = false
+    track.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            local rel = (i.Position.X - track.AbsolutePosition.X) / track.AbsoluteSize.X
+            update(min + rel * (max - min))
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(i)
+        if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+            local rel = math.clamp((i.Position.X - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1)
+            update(min + rel * (max - min))
+        end
+    end)
+    UserInputService.InputEnded:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
+
+    return card, update
+end
+
+local function makeButton(parent, y, label, onClick)
+    local btn = makeCard(parent, y, 40)
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, -20, 1, 0)
+    lbl.Position = UDim2.new(0, 12, 0, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = label
+    lbl.TextColor3 = Colors.text
+    lbl.TextSize = 14
+    lbl.Font = Enum.Font.Gotham
+    lbl.TextXAlignment = Enum.TextXAlignment.Center
+    lbl.Parent = btn
+    addTheme(function() lbl.TextColor3 = Colors.text end)
+
+    local click = Instance.new("TextButton")
+    click.Size = UDim2.new(1, 0, 1, 0)
+    click.BackgroundTransparency = 1
+    click.Text = ""
+    click.Parent = btn
+    click.MouseButton1Click:Connect(function()
+        if onClick then pcall(onClick) end
+    end)
+
+    return btn
+end
+
+-- ============================================================
+-- TAB 1: FARM
+-- ============================================================
+local farmPage = Pages[1]
+makeToggle(farmPage, 0, "Auto Farm Level", false, function(v)
+    if v then startFarm() else stopFarm() end
+end)
+
+makeSlider(farmPage, 50, "Tầm farm", 50, 1500, 300, function(v)
+    S.FarmRange = v
+end)
+
+makeToggle(farmPage, 116, "Auto Chest", false, function(v)
+    S.AutoChest = v
+    if v then
+        task.spawn(function()
+            while S.AutoChest do
+                task.wait(0.5)
+                local r = getRoot()
+                if r then
+                    for _, o in pairs(workspace:GetChildren()) do
+                        if o:IsA("Model") and o.Name:lower():find("chest") then
+                            local p = o:FindFirstChild("HumanoidRootPart") or o:FindFirstChildWhichIsA("BasePart")
+                            if p and (p.Position - r.Position).Magnitude < 500 then
+                                teleport(p.Position + Vector3.new(0, 3, 0), 0)
+                                task.wait(0.3)
+                                break
+                            end
+                        end
+                    end
+                end
+            end
+        end)
+    end
+end)
+
+-- ============================================================
+-- TAB 2: TELEPORT
+-- ============================================================
+local tpPage = Pages[2]
+local Islands = {
+    {"Main Island", Vector3.new(0, 100, 0)},
+    {"Pirate Village", Vector3.new(1050, 100, 1600)},
+    {"Desert", Vector3.new(2400, 100, 1800)},
+    {"Snow Island", Vector3.new(1300, 100, -1500)},
+    {"Marine Ford", Vector3.new(-1300, 100, -2600)},
+    {"Ancient One", Vector3.new(-1292, 56, -3339)},
+    {"Kingdom of Rose", Vector3.new(-500, 100, 6000)},
+    {"Fountain City", Vector3.new(5500, 100, -1500)},
+    {"Temple of Time", Vector3.new(28310, 14895, 109)},
+    {"Underwater City", Vector3.new(-171000, 50000, -190000)},
+}
+for i, isl in ipairs(Islands) do
+    makeButton(tpPage, (i-1)*46, "TP: " .. isl[1], function()
+        reqEntrance(isl[2])
     end)
 end
 
-function Interface:Open(Page: number)
-    for i, v in self.Pages do
-        v.Visible = i == Page
+-- ============================================================
+-- TAB 3: ESP
+-- ============================================================
+local espPage = Pages[3]
+makeToggle(espPage, 0, "ESP Người chơi", false, function(v)
+    S.ESPPlayers = v
+    if not v then
+        for _, p in pairs(Players:GetPlayers()) do
+            if p ~= LP then removeESP(p) end
+        end
     end
-    self.Cursor.BackgroundTransparency = Page == 1 and 0 or 0.7
-    self:Select(self.Firsts[Page], 1)
-    self.Pages[Page].Position = UDim2.fromOffset(Page == 1 and -14 or 14, 92)
-    Tween(self.Pages[Page], 0.2, { Position = UDim2.fromOffset(0, 92) })
+end)
+
+makeToggle(espPage, 50, "ESP Quái", false, function(v)
+    S.ESPMonsters = v
+    if not v then
+        for k in pairs(S.ESPObjects) do
+            if type(k) == "string" and k:find("^m_") then removeESP(k) end
+        end
+    end
+end)
+
+makeButton(espPage, 100, "Xóa tất cả ESP", function()
+    clearESP()
+    S.ESPPlayers = false
+    S.ESPMonsters = false
+end)
+
+-- ESP updater
+RunService.RenderStepped:Connect(function()
+    if S.ESPPlayers then
+        for _, p in pairs(Players:GetPlayers()) do
+            if p ~= LP and p.Character then
+                if not S.ESPObjects[p] then createESP(p, Color3.fromRGB(255, 80, 80)) end
+                updateESP(p.Character, p, Color3.fromRGB(255, 80, 80), p.Name)
+            end
+        end
+    end
+    if S.ESPMonsters then
+        for _, o in pairs(workspace:GetChildren()) do
+            if o:IsA("Model") and o:FindFirstChildOfClass("Humanoid") and o ~= getChar() then
+                local k = "m_" .. tostring(o)
+                if not S.ESPObjects[k] then createESP(k, Color3.fromRGB(255, 200, 80)) end
+                updateESP(o, k, Color3.fromRGB(255, 200, 80), o.Name)
+            end
+        end
+    end
+end)
+
+-- ============================================================
+-- TAB 4: FLY
+-- ============================================================
+local flyPage = Pages[4]
+makeToggle(flyPage, 0, "Bật Fly", false, function(v)
+    if v then startFly() else stopFly() end
+end)
+
+makeSlider(flyPage, 50, "Tốc độ Fly", 10, 300, 60, function(v)
+    S.FlySpeed = v
+end)
+
+-- ============================================================
+-- TAB 5: PLAYER
+-- ============================================================
+local playerPage = Pages[5]
+makeSlider(playerPage, 0, "Walkspeed", 16, 300, 16, function(v)
+    local h = getHum()
+    if h then h.WalkSpeed = v end
+end)
+
+makeSlider(playerPage, 66, "JumpPower", 50, 500, 50, function(v)
+    local h = getHum()
+    if h then h.JumpPower = v h.UseJumpPower = true end
+end)
+
+makeButton(playerPage, 132, "Reset nhân vật", function()
+    local h = getHum()
+    if h then h.Health = 0 end
+end)
+
+-- ============================================================
+-- TAB 6: CONFIG (color picker)
+-- ============================================================
+local cfgPage = Pages[6]
+
+local presets = {
+    Color3.fromRGB(160, 80, 255),   -- tím (mặc định)
+    Color3.fromRGB(255, 80, 120),   -- hồng
+    Color3.fromRGB(80, 180, 255),   -- xanh dương
+    Color3.fromRGB(80, 255, 160),   -- xanh lá
+    Color3.fromRGB(255, 200, 80),   -- vàng
+    Color3.fromRGB(255, 120, 60),   -- cam
+    Color3.fromRGB(255, 60, 60),    -- đỏ
+    Color3.fromRGB(180, 180, 200),  -- xám
+    Color3.fromRGB(120, 255, 255),  -- cyan
+    Color3.fromRGB(220, 100, 255),  -- hồng tím
+    Color3.fromRGB(100, 100, 255),  -- xanh tím
+    Color3.fromRGB(60, 60, 80),     -- tối
+}
+
+local palette = Instance.new("Frame")
+palette.Size = UDim2.new(1, 0, 0, 120)
+palette.Position = UDim2.new(0, 0, 0, 0)
+palette.BackgroundTransparency = 1
+palette.Parent = cfgPage
+
+for i, color in ipairs(presets) do
+    local row = math.floor((i-1) / 6)
+    local col = (i-1) % 6
+    local sw = Instance.new("TextButton")
+    sw.Size = UDim2.new(0, 60, 0, 50)
+    sw.Position = UDim2.new(0, col * 68, 0, row * 58)
+    sw.BackgroundColor3 = color
+    sw.Text = ""
+    sw.BorderSizePixel = 0
+    sw.Parent = palette
+    corner(sw, 10)
+    local swStroke = stroke(sw, Color3.new(1,1,1), 0.4, 2)
+    addTheme(function()
+        swStroke.Color = Colors.theme
+    end)
+    sw.MouseButton1Click:Connect(function()
+        S.ThemeColor = color
+        refreshTheme()
+    end)
 end
 
-function Interface:Say(Text: string, Color: Color3?)
-    self.Status.Text = Text
-    self.Status.TextColor3 = Color or Theme.Muted
-end
+makeSlider(cfgPage, 130, "Đỏ (R)", 0, 255, 160, function(v)
+    local c = S.ThemeColor
+    S.ThemeColor = Color3.fromRGB(v, math.floor(c.G*255), math.floor(c.B*255))
+    refreshTheme()
+end)
 
-function Interface:Finish(Color: Color3)
-    self.Motion:Cancel()
-    self.SparkMotion:Cancel()
-    self.Flow.Rotation = 90
-    self.Flow.Transparency = self.Rest
-    self.Spark.Visible = false
-    self:Ignite(Color, 0)
-    self:Glow(Color, 0)
-end
+makeSlider(cfgPage, 196, "Xanh lá (G)", 0, 255, 80, function(v)
+    local c = S.ThemeColor
+    S.ThemeColor = Color3.fromRGB(math.floor(c.R*255), v, math.floor(c.B*255))
+    refreshTheme()
+end)
 
-function Interface:Close()
-    Launcher.Closed = true
-    Tween(self.Backdrop, 0.3, { BackgroundTransparency = 1 })
-    Tween(self.Stage, 0.3, { Position = self.Away }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-    task.delay(0.35, self.Gui.Destroy, self.Gui)
-end
+makeSlider(cfgPage, 262, "Xanh dương (B)", 0, 255, 255, function(v)
+    local c = S.ThemeColor
+    S.ThemeColor = Color3.fromRGB(math.floor(c.R*255), math.floor(c.G*255), v)
+    refreshTheme()
+end)
 
-function Interface:LaunchFree()
-    if self.Busy then return end
-    local Url = Config.FreeScripts[game.GameId]
-    if not Url then return self:Say("This game has no free version yet.", Theme.Warn) end
-    self.Busy = true
-    self:Close()
-    Launcher:Load(Url)
-end
+-- ============================================================
+-- ANTI-AFK
+-- ============================================================
+LP.Idled:Connect(function()
+    VirtualUser:CaptureController()
+    VirtualUser:ClickButton2(Vector2.new())
+end)
 
-function Interface:Submit()
-    local Key = self.Input.Text:gsub("%s+", "")
-    if self.Busy then return end
-    if Key == "" then return self:Say("Paste a key first.", Theme.Warn) end
-
-    self.Busy = true
-    self.Unlock.Text = "Checking key..."
-
-    Auth:Resolve(Key, {
-        OnWait = function(Left)
-            self:Finish(Theme.Warn)
-            self.Unlock.Text = "Waiting..."
-            self:Say(`Too many attempts. Retrying by itself in {Left}s.`, Theme.Warn)
-        end,
-        OnStage = function(Text)
-            self.Unlock.Text = "Checking key..."
-            self.Flow.Transparency = NumberSequence.new(1, 0)
-            self:Glow(Theme.Accent, 0)
-            self.Motion:Play()
-            self.Spark.Position = UDim2.fromScale(0.5, 1)
-            self.Spark.Visible = true
-            self.SparkMotion:Play()
-            self:Ignite(Theme.Accent, 0)
-            self:Say(Text, Theme.Text)
-        end,
-        OnUnlocked = function(Provider, Expire, Elapsed)
-            self:Finish(Theme.Pass)
-            self.Unlock.Text = "Unlocked"
-            self:Say(`Key verified in {Elapsed}. Loading...`, Theme.Pass)
-            Notify("Key verified", Provider == "Luarmor" and `Expires: {FormatExpire(Expire)}` or "Premium unlocked")
-            task.wait(0.6)
-            self:Close()
-            Pill:Track(0)
-        end,
-        OnRejected = function(Text)
-            self.Busy = false
-            self.Unlock.Text = "Unlock premium"
-            self:Finish(Theme.Fail)
-            self:Say(Text, Theme.Fail)
-            Notify("Could not unlock", Text)
-        end,
-    })
-end
-
-if Launcher:Booting() then return Notify("Already loading", "The script is still starting. No need to run it again.") end
-
-local Preset = PresetKey()
-local SavedKey = Preset ~= "" and Preset or KeyStore:Read()
-if SavedKey == "" then
-    Interface.new()
-else
-    task.spawn(Auth.Resolve, Auth, SavedKey, {
-        OnStage = function()
-            Pill:Show("Checking your key", "Usually takes about 10 seconds", Theme.Accent)
-        end,
-        OnWait = function(Left)
-            Pill:Show("Too many attempts", `Trying again by itself in {Left}s`, Theme.Warn, Left / Config.FlowAuth.Cooldown)
-        end,
-        OnUnlocked = function(_, _, Elapsed)
-            Launcher.Closed = true
-            Pill:Show("Key verified", "Starting Xnhau Hub", Theme.Pass, 1)
-            Pill:Track(1)
-            Notify("Welcome back", `Signed in after {Elapsed}.`)
-        end,
-        OnRejected = function(Text)
-            if Preset ~= "" then Notify("Could not unlock", Text) end
-            Pill:Hide()
-            Interface.new()
-        end,
-    })
-end
-
-Launcher:Listen()
+-- ============================================================
+-- DONE
+-- ============================================================
+print("[Xnhau Hub] Glass Edition đã tải. Logo: 103851320315196")
